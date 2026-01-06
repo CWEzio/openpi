@@ -1,0 +1,34 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+
+        {
+            "name": "Python: Current File",
+            "type": "python",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "convert_aloha_screwdriver_small",
+            "type": "python",
+            "request": "launch",
+            "program": "examples/aloha_real/convert_aloha_data_to_lerobot.py",
+            "console": "integratedTerminal",
+            "args": "--raw_dir ~/imitation_learning/aloha_data/screwdriver_noisy/resized_4 --repo_id my_pi/aloha-screwdriver-small --no-push-to-hub --shrink_factor 4",
+        },
+        {
+            "name": "convert_aloha_handoff_cup",
+            "type": "python",
+            "request": "launch",
+            "program": "examples/aloha_real/convert_aloha_data_to_lerobot.py",
+            "console": "integratedTerminal",
+            "args": "--raw_dir ~/imitation_learning/aloha_data/handoff_cup --repo_id my_pi/aloha-handoff-cup --no-push-to-hub --shrink_factor 1",
+        },  
+
+    ]
+}
