@@ -124,3 +124,23 @@ This task involves opening a tupperware filled with food and pouring the content
     We provide the [pi0_aloha_pen_uncap config](../../src/openpi/training/config.py) as an example. You should refer to the root [README](../../README.md) for how to run training with the new config.
 
 IMPORTANT: Our base checkpoint includes normalization stats from various common robot configurations. When fine-tuning a base checkpoint with a custom dataset from one of these configurations, we recommend using the corresponding normalization stats provided in the base checkpoint. In the example, this is done by specifying the trossen asset_id and a path to the pretrained checkpoint’s asset directory within the AssetsConfig.
+
+
+## CYZ dev
+
+### train aloha tasks
+```
+CUDA_VISIBLE_DEVICES=6,7  XLA_PYTHON_CLIENT_MEM_FRACTION=0.9 uv run scripts/train.py pi05_aloha_screwdriver_noisy --exp-name=aloha_screwdriver_noisy --overwrit
+```
+### inference on Cyberport aloha2
+Launch the policy server on the aloha workstation or the H20:
+```
+CUDA_VISIBLE_DEVICES=3 uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_aloha_screwdriver_noisy --policy.dir=checkpoints/pi05_aloha_screwdriver_noisy/aloha_screwdriver_noisy/19999
+```
+
+Launch the client on the aloha workstation (listen from H20):
+```
+source examples/aloha_real/.venv/bin/activate
+cd ~/interbotix_ws/src/ACT/aloha/aloha_scripts
+python openpi_client_wrapper.py --args.host=172.16.120.9
+```

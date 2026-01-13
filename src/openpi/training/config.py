@@ -556,6 +556,77 @@ class TrainConfig:
             raise ValueError("Cannot resume and overwrite at the same time.")
 
 
+class AlohaTrainConfig:
+    """Helper class to create Aloha training configs with common defaults."""
+
+    # Common repack transforms for aloha configs
+    _ALOHA_REPACK_TRANSFORMS = _transforms.Group(
+        inputs=[
+            _transforms.RepackTransform(
+                {
+                    "images": {
+                        "cam_high": "observation.images.cam_high",
+                        "cam_left_wrist": "observation.images.cam_left_wrist",
+                        "cam_right_wrist": "observation.images.cam_right_wrist",
+                    },
+                    "state": "observation.state",
+                    "actions": "action",
+                }
+            )
+        ]
+    )
+
+    @staticmethod
+    def create(
+        name: str,
+        repo_id: str,
+        default_prompt: str,
+        weight_loader_path: str = "gs://openpi-assets/checkpoints/pi05_base/params",
+        assets_dir: str | None = None,
+        asset_id: str = "trossen",
+        pi05: bool = True,
+        num_train_steps: int = 20_000,
+        batch_size: int = 64,
+    ) -> TrainConfig:
+        """Create an Aloha training config with common defaults.
+
+        Args:
+            name: Unique name for the config
+            repo_id: LeRobot repo id for the dataset
+            default_prompt: Default prompt for the task
+            weight_loader_path: Path to the base model checkpoint params (default: pi05_base)
+            assets_dir: Directory containing assets (e.g., norm stats). If None, derived from
+                weight_loader_path by replacing '/params' with '/assets'
+            asset_id: Asset ID for loading normalization statistics (default: "trossen")
+            pi05: Whether to use pi05 model config (default: True)
+            num_train_steps: Number of training steps (default: 20_000)
+            batch_size: Batch size (default: 64)
+
+        Returns:
+            A TrainConfig instance configured for Aloha training
+        """
+        # Derive assets_dir from weight_loader_path if not provided
+        if assets_dir is None:
+            assets_dir = weight_loader_path.replace("/params", "/assets")
+
+        return TrainConfig(
+            name=name,
+            model=pi0_config.Pi0Config(pi05=pi05),
+            data=LeRobotAlohaDataConfig(
+                repo_id=repo_id,
+                assets=AssetsConfig(
+                    assets_dir=assets_dir,
+                    asset_id=asset_id,
+                ),
+                default_prompt=default_prompt,
+                repack_transforms=AlohaTrainConfig._ALOHA_REPACK_TRANSFORMS,
+            ),
+            weight_loader=weight_loaders.CheckpointWeightLoader(weight_loader_path),
+            num_train_steps=num_train_steps,
+            batch_size=batch_size,
+        )
+
+
 # Use `get_config` if you need to get a config by name in your code.
 _CONFIGS = [
     #
@@ -825,67 +896,62 @@ _CONFIGS = [
         num_train_steps=20_000,
         batch_size=64,
     ),
+    #############
     ## cyberport aloha2
-    TrainConfig(
+    #############
+    ## pi05 aloha screwdriver noisy. trained, tested
+    AlohaTrainConfig.create(
         name="pi05_aloha_screwdriver_noisy",
-        model=pi0_config.Pi0Config(pi05=True),
-        data=LeRobotAlohaDataConfig(
-            repo_id="my_pi/aloha-converted",
-            assets=AssetsConfig(
-                assets_dir="gs://openpi-assets/checkpoints/pi05_base/assets",
-                asset_id="trossen",
-            ),
-            default_prompt="pick up the screwdriver",
-            repack_transforms=_transforms.Group(
-                inputs=[
-                    _transforms.RepackTransform(
-                        {
-                            "images": {
-                                "cam_high": "observation.images.cam_high",
-                                "cam_left_wrist": "observation.images.cam_left_wrist",
-                                "cam_right_wrist": "observation.images.cam_right_wrist",
-                            },
-                            "state": "observation.state",
-                            "actions": "action",
-                        }
-                    )
-                ]
-            ),
-        ),
-        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
-        num_train_steps=20_000,
-        batch_size=64,
+        repo_id="my_pi/aloha-converted",
+        default_prompt="pick up the screwdriver and put it into the box",
     ),
-    ## aloha screwdriver small
-    TrainConfig(
+    ## aloha screwdriver small, trained
+    AlohaTrainConfig.create(
         name="pi05_aloha_screwdriver_small",
-        model=pi0_config.Pi0Config(pi05=True),
-        data=LeRobotAlohaDataConfig(
-            repo_id="my_pi/aloha-screwdriver-small",
-            assets=AssetsConfig(
-                assets_dir="gs://openpi-assets/checkpoints/pi05_base/assets",
-                asset_id="trossen",
-            ),
-            default_prompt="pick up the screwdriver",
-            repack_transforms=_transforms.Group(
-                inputs=[
-                    _transforms.RepackTransform(
-                        {
-                            "images": {
-                                "cam_high": "observation.images.cam_high",
-                                "cam_left_wrist": "observation.images.cam_left_wrist",
-                                "cam_right_wrist": "observation.images.cam_right_wrist",
-                            },
-                            "state": "observation.state",
-                            "actions": "action",
-                        }
-                    )
-                ]
-            ),
-        ),
-        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
-        num_train_steps=20_000,
-        batch_size=64,
+        repo_id="my_pi/aloha-screwdriver-small",
+        default_prompt="pick up the screwdriver and put it into the box",
+    ),
+    ## aloha long horizon
+    AlohaTrainConfig.create(
+        name="pi05_aloha_screwdriver_sponge_cup",
+        repo_id="my_pi/aloha-screwdriver-sponge-cup",
+        default_prompt="pick up the cup and hand off it, and use the sponge to wipe it, and pick up the screwdriver and put it into the box",
+    ),
+    ## aloha starbucks
+    AlohaTrainConfig.create(
+        name="pi05_aloha_starbucks",
+        repo_id="my_pi/aloha-starbucks",
+        default_prompt="pick up the cup and the cup sleeve, insert the cup into the cup sleeve",
+    ),
+    ## aloha transfer tape
+    AlohaTrainConfig.create(
+        name="pi05_aloha_transfer_tape",
+        repo_id="my_pi/aloha-transfer-tape",
+        default_prompt="pick up the tape and hand it off to the left arm",
+    ),
+    ## pi0 aloha screwdriver noisy. 
+    AlohaTrainConfig.create(
+        name="pi0_aloha_screwdriver",
+        repo_id="my_pi/aloha-converted",
+        default_prompt="pick up the screwdriver and put it into the box",
+        weight_loader_path="gs://openpi-assets/checkpoints/pi0_base/params",
+        pi05=False,
+    ),
+    ## aloha starbucks
+    AlohaTrainConfig.create(
+        name="pi0_aloha_starbucks",
+        repo_id="my_pi/aloha-starbucks",
+        default_prompt="pick up the cup and the cup sleeve, insert the cup into the cup sleeve",
+        weight_loader_path="gs://openpi-assets/checkpoints/pi0_base/params",
+        pi05=False,
+    ),
+    ## aloha transfer tape
+    AlohaTrainConfig.create(
+        name="pi0_aloha_transfer_tape",
+        repo_id="my_pi/aloha-transfer-tape",
+        default_prompt="pick up the tape and hand it off to the left arm",
+        weight_loader_path="gs://openpi-assets/checkpoints/pi0_base/params",
+        pi05=False,
     ),
     #
     # Fine-tuning DROID configs.

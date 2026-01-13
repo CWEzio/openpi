@@ -29,6 +29,30 @@
             "console": "integratedTerminal",
             "args": "--raw_dir ~/imitation_learning/aloha_data/handoff_cup --repo_id my_pi/aloha-handoff-cup --no-push-to-hub --shrink_factor 1",
         },  
+        {
+            "name": "convert_aloha_screwdriver_sponge_cup",
+            "type": "python",
+            "request": "launch",
+            "program": "examples/aloha_real/convert_aloha_data_to_lerobot.py",
+            "console": "integratedTerminal",
+            "args": "--raw_dir ~/imitation_learning/aloha_data/screwdriver_sponge_cup --repo_id my_pi/aloha-screwdriver-sponge-cup --no-push-to-hub --shrink_factor 1",
+        },  
+        {
+            "name": "convert_aloha_starbucks",
+            "type": "python",
+            "request": "launch",
+            "program": "examples/aloha_real/convert_aloha_data_to_lerobot.py",
+            "console": "integratedTerminal",
+            "args": "--raw_dir ~/imitation_learning/aloha_data/aloha_starbucks --repo_id my_pi/aloha-starbucks --no-push-to-hub --shrink_factor 1",
+        },  
+        {
+            "name": "convert_aloha_transfer_tape",
+            "type": "python",
+            "request": "launch",
+            "program": "examples/aloha_real/convert_aloha_data_to_lerobot.py",
+            "console": "integratedTerminal",
+            "args": "--raw_dir ~/imitation_learning/aloha_data/aloha_transfer_tape --repo_id my_pi/aloha-transfer-tape --no-push-to-hub --shrink_factor 1",
+        },  
 
     ]
 }
