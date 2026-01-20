@@ -62,6 +62,24 @@ class TransformedDataset(Dataset[T_co]):
         return len(self._dataset)
 
 
+class DatasetWithId(Dataset[T_co]):
+    """Wrapper dataset that adds a dataset_id to each sample."""
+    
+    def __init__(self, dataset: Dataset, dataset_id: str):
+        self._dataset = dataset
+        self._dataset_id = dataset_id
+
+    def __getitem__(self, index: SupportsIndex) -> T_co:
+        data = self._dataset[index]
+        if isinstance(data, dict):
+            data = dict(data)  # Make a copy
+            data["dataset_id"] = np.asarray(self._dataset_id)
+        return data
+
+    def __len__(self) -> int:
+        return len(self._dataset)
+
+
 class IterableTransformedDataset(IterableDataset[T_co]):
     def __init__(
         self,
@@ -149,6 +167,52 @@ def create_torch_dataset(
         dataset = TransformedDataset(dataset, [_transforms.PromptFromLeRobotTask(dataset_meta.tasks)])
 
     return dataset
+
+
+def create_multi_torch_dataset(
+    datasets_config: Sequence[tuple[str, str]],  # (repo_id, dataset_id)
+    action_horizon: int,
+    model_config: _model.BaseModelConfig,
+    action_sequence_keys: Sequence[str] = ("actions",),
+    prompt_from_task: bool = False,
+) -> Dataset:
+    """Create a combined dataset from multiple LeRobot datasets.
+    
+    Args:
+        datasets_config: List of (repo_id, dataset_id) tuples. The dataset_id is used
+            to identify which dataset a sample comes from and can be used to inject
+            different prompts.
+        action_horizon: The action horizon.
+        model_config: The model configuration.
+        action_sequence_keys: Keys to use for action sequences.
+        prompt_from_task: Whether to load prompts from task field.
+    
+    Returns:
+        A PyTorch ConcatDataset combining all the datasets.
+    """
+    import torch.utils.data
+    
+    datasets = []
+    for repo_id, dataset_id in datasets_config:
+        if repo_id == "fake":
+            dataset = FakeDataset(model_config, num_samples=1024)
+        else:
+            dataset_meta = lerobot_dataset.LeRobotDatasetMetadata(repo_id)
+            dataset = lerobot_dataset.LeRobotDataset(
+                repo_id,
+                delta_timestamps={
+                    key: [t / dataset_meta.fps for t in range(action_horizon)] for key in action_sequence_keys
+                },
+            )
+            
+            if prompt_from_task:
+                dataset = TransformedDataset(dataset, [_transforms.PromptFromLeRobotTask(dataset_meta.tasks)])
+        
+        # Wrap dataset to add dataset_id
+        dataset = DatasetWithId(dataset, dataset_id)
+        datasets.append(dataset)
+    
+    return torch.utils.data.ConcatDataset(datasets)
 
 
 def create_rlds_dataset(
@@ -299,7 +363,17 @@ def create_torch_data_loader(
             execute in the main process.
         seed: The seed to use for shuffling the data.
     """
-    dataset = create_torch_dataset(data_config, action_horizon, model_config)
+    # Check if this is a multi-dataset config
+    if data_config.multi_datasets:
+        dataset = create_multi_torch_dataset(
+            data_config.multi_datasets,
+            action_horizon,
+            model_config,
+            action_sequence_keys=data_config.action_sequence_keys,
+            prompt_from_task=data_config.prompt_from_task,
+        )
+    else:
+        dataset = create_torch_dataset(data_config, action_horizon, model_config)
     dataset = transform_dataset(dataset, data_config, skip_norm_stats=skip_norm_stats)
 
     # Use TorchDataLoader for both frameworks

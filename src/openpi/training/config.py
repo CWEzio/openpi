@@ -96,6 +96,10 @@ class DataConfig:
     action_space: droid_rlds_dataset.DroidActionSpace | None = None
     # List of datasets to sample from: name, version, weight, and optionally filter_dict_path
     datasets: Sequence[droid_rlds_dataset.RLDSDataset] = ()
+    
+    # For multi-dataset LeRobot configs: list of (repo_id, dataset_id) tuples
+    # dataset_id is used to identify which dataset a sample comes from for prompt injection
+    multi_datasets: Sequence[tuple[str, str]] = ()
 
 
 class GroupFactory(Protocol):
@@ -275,6 +279,126 @@ class LeRobotAlohaDataConfig(DataConfigFactory):
             data_transforms=data_transforms,
             model_transforms=model_transforms,
             action_sequence_keys=self.action_sequence_keys,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class MultiDatasetAlohaDataConfig(DataConfigFactory):
+    """Data config for training on multiple Aloha datasets with different prompts.
+    
+    Each dataset can have its own prompt. The datasets are combined using PyTorch's
+    ConcatDataset and sampled uniformly.
+    """
+    # Override repo_id to be optional since we use multiple datasets
+    repo_id: tyro.conf.Suppress[str | None] = None  # type: ignore
+    # List of (repo_id, dataset_id, prompt) tuples
+    # dataset_id is used internally to identify which dataset a sample comes from
+    # and to inject the appropriate prompt
+    datasets: Sequence[tuple[str, str, str]] = dataclasses.field(
+        default_factory=lambda: ()  # (repo_id, dataset_id, prompt)
+    )
+    # If true, will convert joint dimensions to deltas with respect to the current state before passing to the model.
+    # Gripper dimensions will remain in absolute values.
+    use_delta_joint_actions: bool = True
+    # If true, this will convert the joint and gripper values from the standard Aloha space to
+    # the space used by the pi internal runtime which was used to train the base model. People who
+    # use standard Aloha data should set this to true.
+    adapt_to_pi: bool = True
+    # Determines how the assets will be loaded.
+    assets: AssetsConfig = dataclasses.field(default_factory=AssetsConfig)
+
+    # Repack transforms.
+    repack_transforms: tyro.conf.Suppress[_transforms.Group] = dataclasses.field(
+        default=_transforms.Group(
+            inputs=[
+                _transforms.RepackTransform(
+                    {
+                        "images": {
+                            "cam_high": "observation.images.cam_high",
+                            "cam_left_wrist": "observation.images.cam_left_wrist",
+                            "cam_right_wrist": "observation.images.cam_right_wrist",
+                        },
+                        "state": "observation.state",
+                        "actions": "action",
+                    }
+                )
+            ]
+        )
+    )
+    # Action keys that will be used to read the action sequence from the dataset.
+    action_sequence_keys: Sequence[str] = ("action",)
+
+    def create_base_config(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        # Use first dataset's repo_id for asset loading
+        if self.datasets:
+            first_repo_id = self.datasets[0][0]
+            asset_id = self.assets.asset_id or first_repo_id
+        else:
+            # For MultiDatasetAlohaDataConfig, repo_id can be None
+            first_repo_id = self.repo_id if self.repo_id is not tyro.MISSING and self.repo_id is not None else None
+            asset_id = self.assets.asset_id or first_repo_id
+        
+        return dataclasses.replace(
+            self.base_config or DataConfig(),
+            repo_id=first_repo_id,
+            asset_id=asset_id,
+            norm_stats=self._load_norm_stats(epath.Path(self.assets.assets_dir or assets_dirs), asset_id),
+            use_quantile_norm=model_config.model_type != ModelType.PI0,
+        )
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        if not self.datasets:
+            raise ValueError("At least one dataset must be provided in MultiDatasetAlohaDataConfig")
+        
+        # Use the first dataset's repo_id for base config (for norm stats loading)
+        first_repo_id = self.datasets[0][0]
+        
+        data_transforms = _transforms.Group(
+            inputs=[aloha_policy.AlohaInputs(adapt_to_pi=self.adapt_to_pi)],
+            outputs=[aloha_policy.AlohaOutputs(adapt_to_pi=self.adapt_to_pi)],
+        )
+        if self.use_delta_joint_actions:
+            delta_action_mask = _transforms.make_bool_mask(6, -1, 6, -1)
+            data_transforms = data_transforms.push(
+                inputs=[_transforms.DeltaActions(delta_action_mask)],
+                outputs=[_transforms.AbsoluteActions(delta_action_mask)],
+            )
+
+        # Create prompt map from datasets
+        prompt_map = {dataset_id: prompt for _, dataset_id, prompt in self.datasets}
+        
+        # Inject prompt BEFORE AlohaInputs (which creates a new dict and might lose dataset_id)
+        # We inject it right after repack, before AlohaInputs processes the data
+        prompt_transform = _transforms.InjectPromptFromDatasetId(prompt_map)
+        
+        # Build data_transforms with prompt injection first, then AlohaInputs
+        data_transforms = _transforms.Group(
+            inputs=[prompt_transform, aloha_policy.AlohaInputs(adapt_to_pi=self.adapt_to_pi)],
+            outputs=[aloha_policy.AlohaOutputs(adapt_to_pi=self.adapt_to_pi)],
+        )
+        if self.use_delta_joint_actions:
+            delta_action_mask = _transforms.make_bool_mask(6, -1, 6, -1)
+            data_transforms = data_transforms.push(
+                inputs=[_transforms.DeltaActions(delta_action_mask)],
+                outputs=[_transforms.AbsoluteActions(delta_action_mask)],
+            )
+        
+        # Create model transforms (prompt should already be injected by now)
+        model_transforms = ModelTransformFactory(default_prompt=None)(model_config)
+
+        # Create a special DataConfig that marks this as a multi-dataset config
+        base_config = self.create_base_config(assets_dirs, model_config)
+        # Store datasets info: (repo_id, dataset_id) tuples
+        multi_datasets = [(repo_id, dataset_id) for repo_id, dataset_id, _ in self.datasets]
+        return dataclasses.replace(
+            base_config,
+            repo_id=first_repo_id,  # Use first repo_id for compatibility
+            repack_transforms=self.repack_transforms,
+            data_transforms=data_transforms,
+            model_transforms=model_transforms,
+            action_sequence_keys=self.action_sequence_keys,
+            multi_datasets=multi_datasets,
         )
 
 
@@ -915,7 +1039,34 @@ _CONFIGS = [
     AlohaTrainConfig.create(
         name="pi05_aloha_screwdriver_sponge_cup",
         repo_id="my_pi/aloha-screwdriver-sponge-cup",
+        # default_prompt="pick up the cup and hand off it, and use the sponge to wipe it, and pick up the screwdriver and put it into the box",
+        default_prompt="pick up the screwdriver and put it into the box",
+    ),
+    ## Multi-dataset training: combine screwdriver_noisy and screwdriver_sponge_cup with different prompts
+    TrainConfig(
+        name="pi05_aloha_multi_screwdriver",
+        model=pi0_config.Pi0Config(pi05=True),
+        data=MultiDatasetAlohaDataConfig(
+            datasets=[
+                ("my_pi/aloha-converted", "screwdriver_noisy", "put the screwdriver into the box"),
+                ("my_pi/aloha-screwdriver-sponge-cup", "screwdriver_sponge_cup", "pick up the cup and hand off it, and use the sponge to wipe it, and pick up the screwdriver and put it into the box"),
+            ],
+            assets=AssetsConfig(
+                assets_dir="gs://openpi-assets/checkpoints/pi05_base/assets",
+                asset_id="trossen",
+            ),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=20_000,
+        batch_size=64,
+    ),
+    ## aloha long horizon-pi0
+    AlohaTrainConfig.create(
+        name="pi0_aloha_screwdriver_sponge_cup",
+        repo_id="my_pi/aloha-screwdriver-sponge-cup",
         default_prompt="pick up the cup and hand off it, and use the sponge to wipe it, and pick up the screwdriver and put it into the box",
+        weight_loader_path="gs://openpi-assets/checkpoints/pi0_base/params",
+        pi05=False,
     ),
     ## aloha starbucks
     AlohaTrainConfig.create(

@@ -53,6 +53,14 @@
             "console": "integratedTerminal",
             "args": "--raw_dir ~/imitation_learning/aloha_data/aloha_transfer_tape --repo_id my_pi/aloha-transfer-tape --no-push-to-hub --shrink_factor 1",
         },  
+        {
+            "name": "train_aloha_multi_task",
+            "type": "python",
+            "request": "launch",
+            "program": "scripts/train.py",
+            "console": "integratedTerminal",
+            "args": "pi05_aloha_screwdriver_noisy --exp-name=aloha_screwdriver_noisy --overwrite",
+        }
 
     ]
 }

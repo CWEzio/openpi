@@ -92,13 +92,40 @@ class RepackTransform(DataTransformFn):
         "state": "observation.state",
         "actions": "action",
     }
+    
+    Note: Keys not in the structure (like 'dataset_id') are preserved in the output.
     """
 
     structure: at.PyTree[str]
 
     def __call__(self, data: DataDict) -> DataDict:
         flat_item = flatten_dict(data)
-        return jax.tree.map(lambda k: flat_item[k], self.structure)
+        # Get all source keys that are mapped in the structure
+        structure_source_keys = set()
+        def collect_source_keys(tree):
+            """Recursively collect all source key paths from the structure."""
+            if isinstance(tree, dict):
+                for v in tree.values():
+                    if isinstance(v, str):
+                        # Source key path, convert dots to slashes for flat_dict format
+                        structure_source_keys.add(v.replace(".", "/"))
+                    else:
+                        collect_source_keys(v)
+            elif isinstance(tree, (list, tuple)):
+                for v in tree:
+                    collect_source_keys(v)
+        
+        collect_source_keys(self.structure)
+        # Get the repacked structure
+        repacked = jax.tree.map(lambda k: flat_item[k], self.structure)
+        # Preserve top-level keys from original data that aren't part of the structure
+        # (like dataset_id, prompt, etc.)
+        if isinstance(repacked, dict) and isinstance(data, dict):
+            for key, value in data.items():
+                # If key is not in the structure and not already in repacked, preserve it
+                if key not in repacked and key not in structure_source_keys:
+                    repacked[key] = value
+        return repacked
 
 
 @dataclasses.dataclass(frozen=True)
@@ -108,6 +135,42 @@ class InjectDefaultPrompt(DataTransformFn):
     def __call__(self, data: DataDict) -> DataDict:
         if self.prompt is not None and "prompt" not in data:
             data["prompt"] = np.asarray(self.prompt)
+        return data
+
+
+@dataclasses.dataclass(frozen=True)
+class InjectPromptFromDatasetId(DataTransformFn):
+    """Inject prompt based on dataset_id in the data.
+    
+    This transform looks for a 'dataset_id' key in the data and uses it to
+    select the appropriate prompt from the provided mapping.
+    """
+    prompt_map: dict[str, str]
+
+    def __call__(self, data: DataDict) -> DataDict:
+        if "dataset_id" in data and isinstance(data, dict):
+            dataset_id = data["dataset_id"]
+            # Handle both numpy arrays and strings
+            if isinstance(dataset_id, np.ndarray):
+                if dataset_id.size > 0:
+                    # Handle both string arrays and numeric arrays
+                    if dataset_id.dtype.kind == 'U':  # Unicode string
+                        dataset_id = str(dataset_id.item())
+                    elif dataset_id.dtype.kind == 'S':  # Byte string
+                        dataset_id = dataset_id.item().decode('utf-8') if isinstance(dataset_id.item(), bytes) else str(dataset_id.item())
+                    else:
+                        dataset_id = str(dataset_id.item())
+                else:
+                    dataset_id = None
+            elif not isinstance(dataset_id, str):
+                dataset_id = str(dataset_id)
+            
+            if dataset_id and dataset_id in self.prompt_map:
+                prompt = self.prompt_map[dataset_id]
+                if "prompt" not in data:
+                    data["prompt"] = np.asarray(prompt)
+                # Remove dataset_id after using it
+                data.pop("dataset_id", None)
         return data
 
 
