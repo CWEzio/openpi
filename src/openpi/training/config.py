@@ -639,7 +639,7 @@ class TrainConfig:
     # How often (in steps) to save checkpoints.
     save_interval: int = 1000
     # If set, any existing checkpoints matching step % keep_period == 0 will not be deleted.
-    keep_period: int | None = 5000
+    keep_period: int | None = 10000
 
     # If true, will overwrite the checkpoint directory if it already exists.
     overwrite: bool = False
@@ -1101,6 +1101,34 @@ _CONFIGS = [
         name="pi0_aloha_transfer_tape",
         repo_id="my_pi/aloha-transfer-tape",
         default_prompt="pick up the tape and hand it off to the left arm",
+        weight_loader_path="gs://openpi-assets/checkpoints/pi0_base/params",
+        pi05=False,
+    ),
+    ##### 
+    # aloha SmoDP baseline
+    #####
+    TrainConfig(
+        name="pi0_aloha_multi_hang",
+        model=pi0_config.Pi0Config(pi05=False),
+        data=MultiDatasetAlohaDataConfig(
+            datasets=[
+                ("my_pi/aloha-transfer-tape", "transfer-tape", "pick up the tape and transfer it to the left arm"),
+                ("my_pi/aloha-hang-tape-shelf", "hang-tape-shelf", "pick up the tape and hang the tape on the shelf"),
+                ("my_pi/aloha-transfer-hang-tape-shelf", "hang-tape-shelf", "grasp the tape, transfer it to the left arm, and hang up the tape onto the shelf"),
+            ],
+            assets=AssetsConfig(
+                assets_dir="gs://openpi-assets/checkpoints/pi0_base/assets",
+                asset_id="trossen",
+            ),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi0_base/params"),
+        num_train_steps=20_000,
+        batch_size=64,
+    ),
+        AlohaTrainConfig.create(
+        name="pi0_aloha_transfer_hang_tape_shelf",
+        repo_id="my_pi/aloha-transfer-hang-tape-shelf",
+        default_prompt="grasp the tape, transfer it to the left arm, and hang up the tape onto the shelf",
         weight_loader_path="gs://openpi-assets/checkpoints/pi0_base/params",
         pi05=False,
     ),
