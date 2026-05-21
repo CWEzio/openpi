@@ -283,6 +283,67 @@ class LeRobotAlohaDataConfig(DataConfigFactory):
 
 
 @dataclasses.dataclass(frozen=True)
+class LeRobotSingleAlohaDataConfig(DataConfigFactory):
+    """Data config for single-arm Aloha fine-tuning.
+
+    Same as LeRobotAlohaDataConfig but uses SingleArmAlohaInputs/Outputs and only
+    exposes the left-arm (first 7 dims) of state and actions.
+    """
+
+    # If true, will convert joint dimensions to deltas with respect to the current state before passing to the model.
+    # Gripper dimensions will remain in absolute values.
+    use_delta_joint_actions: bool = True
+    # If provided, will be injected into the input data if the "prompt" key is not present.
+    default_prompt: str | None = None
+    # If true, this will convert the joint and gripper values from the standard Aloha space to
+    # the space used by the pi internal runtime which was used to train the base model.
+    adapt_to_pi: bool = True
+
+    # Repack transforms.
+    repack_transforms: tyro.conf.Suppress[_transforms.Group] = dataclasses.field(
+        default=_transforms.Group(
+            inputs=[
+                _transforms.RepackTransform(
+                    {
+                        "images": {
+                            "cam_high": "observation.images.cam_high",
+                            "cam_left_wrist": "observation.images.cam_left_wrist",
+                        },
+                        "state": "observation.state",
+                        "actions": "action",
+                    }
+                )
+            ]
+        )
+    )
+    # Action keys that will be used to read the action sequence from the dataset.
+    action_sequence_keys: Sequence[str] = ("action",)
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        data_transforms = _transforms.Group(
+            inputs=[aloha_policy.SingleArmAlohaInputs(adapt_to_pi=self.adapt_to_pi)],
+            outputs=[aloha_policy.SingleArmAlohaOutputs(adapt_to_pi=self.adapt_to_pi)],
+        )
+        if self.use_delta_joint_actions:
+            delta_action_mask = _transforms.make_bool_mask(6, -1)
+            data_transforms = data_transforms.push(
+                inputs=[_transforms.DeltaActions(delta_action_mask)],
+                outputs=[_transforms.AbsoluteActions(delta_action_mask)],
+            )
+
+        model_transforms = ModelTransformFactory(default_prompt=self.default_prompt)(model_config)
+
+        return dataclasses.replace(
+            self.create_base_config(assets_dirs, model_config),
+            repack_transforms=self.repack_transforms,
+            data_transforms=data_transforms,
+            model_transforms=model_transforms,
+            action_sequence_keys=self.action_sequence_keys,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
 class MultiDatasetAlohaDataConfig(DataConfigFactory):
     """Data config for training on multiple Aloha datasets with different prompts.
     
@@ -1042,6 +1103,57 @@ _CONFIGS = [
         # default_prompt="pick up the cup and hand off it, and use the sponge to wipe it, and pick up the screwdriver and put it into the box",
         default_prompt="pick up the screwdriver and put it into the box",
     ),
+
+    ## aloha push socks
+    TrainConfig(
+        name="pi05_aloha_push_socks",
+        model=pi0_config.Pi0Config(pi05=True),
+        data=LeRobotAlohaDataConfig(
+            repo_id="my_pi/aloha-push-socks",
+            assets=AssetsConfig(
+                assets_dir=None,
+                asset_id=None,
+            ),
+            default_prompt="push the sock into the target location",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform(
+                        {
+                            "images": {
+                                "cam_high": "observation.images.cam_high",
+                                "cam_left_wrist": "observation.images.cam_left_wrist",
+                            },
+                            "state": "observation.state",
+                            "actions": "action",
+                        }
+                    )
+                ]
+            ),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=20_000,
+        batch_size=64,
+    ),
+
+    # Single-arm Aloha fine-tuning config for the cloth pushing task.
+    # Replace repo_id and default_prompt with your own dataset and task description.
+    #
+    TrainConfig(
+        name="pi05_aloha_single_arm_push_cloth",
+        model=pi0_config.Pi0Config(pi05=True),  # action_dim defaults to 32; PadStatesAndActions will pad 7->32
+        data=LeRobotSingleAlohaDataConfig(
+            repo_id="my_pi/aloha-push-socks",  # Replace with your LeRobot dataset repo id
+            default_prompt="push the sock into the target location",
+            assets=AssetsConfig(
+                assets_dir=None,
+                asset_id=None,
+        ),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=20_000,
+        batch_size=64,
+    ),
+
     ## Multi-dataset training: combine screwdriver_noisy and screwdriver_sponge_cup with different prompts
     TrainConfig(
         name="pi05_aloha_multi_screwdriver",

@@ -37,9 +37,10 @@ class RealEnv:
                                    "cam_right_wrist": (480x640x3)} # h, w, c, dtype='uint8'
     """
 
-    def __init__(self, init_node, *, reset_position: Optional[List[float]] = None, setup_robots: bool = True):
+    def __init__(self, init_node, *, reset_position: Optional[List[float]] = None, setup_robots: bool = True, single_arm = False):
         # reset_position = START_ARM_POSE[:6]
         self._reset_position = reset_position[:6] if reset_position else DEFAULT_RESET_POSITION
+        self._single_arm = single_arm
 
         self.puppet_bot_left = InterbotixManipulatorXS(
             robot_model="vx300s",
@@ -148,13 +149,20 @@ class RealEnv:
         )
 
     def step(self, action):
-        state_len = int(len(action) / 2)
-        left_action = action[:state_len]
-        right_action = action[state_len:]
-        self.puppet_bot_left.arm.set_joint_positions(left_action[:6], blocking=False)
-        self.puppet_bot_right.arm.set_joint_positions(right_action[:6], blocking=False)
-        self.set_gripper_pose(left_action[-1], right_action[-1])
-        time.sleep(constants.DT)
+        if not self._single_arm:
+            state_len = int(len(action) / 2)
+            left_action = action[:state_len]
+            right_action = action[state_len:]
+            self.puppet_bot_left.arm.set_joint_positions(left_action[:6], blocking=False)
+            self.puppet_bot_right.arm.set_joint_positions(right_action[:6], blocking=False)
+            self.set_gripper_pose(left_action[-1], right_action[-1])
+            time.sleep(constants.DT)
+        else:
+            self.puppet_bot_left.arm.set_joint_positions(action[:6], blocking=False)
+            self.puppet_bot_right.arm.set_joint_positions(self._reset_position, blocking=False) # keep right arm in reset position
+            self.set_gripper_pose(action[6], 1) # keep right gripper open
+            time.sleep(constants.DT)
+
         return dm_env.TimeStep(
             step_type=dm_env.StepType.MID, reward=self.get_reward(), discount=None, observation=self.get_observation()
         )
@@ -172,5 +180,5 @@ def get_action(master_bot_left, master_bot_right):
     return action
 
 
-def make_real_env(init_node, *, reset_position: Optional[List[float]] = None, setup_robots: bool = True) -> RealEnv:
-    return RealEnv(init_node, reset_position=reset_position, setup_robots=setup_robots)
+def make_real_env(init_node, *, reset_position: Optional[List[float]] = None, setup_robots: bool = True, single_arm: bool = False) -> RealEnv:
+    return RealEnv(init_node, reset_position=reset_position, setup_robots=setup_robots, single_arm=single_arm)

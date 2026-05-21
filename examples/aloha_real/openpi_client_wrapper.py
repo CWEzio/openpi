@@ -30,8 +30,9 @@ class AlohaRealEnvironment(_environment.Environment):
         render_height: int = 224,
         render_width: int = 224,
         prompt: Optional[str] = None,  # noqa: UP007
+        single_arm: bool = False,
     ) -> None:
-        self._env = _real_env.make_real_env(init_node=True)
+        self._env = _real_env.make_real_env(init_node=True, single_arm=single_arm)
         self._render_height = render_height
         self._render_width = render_width
         self._prompt = prompt
@@ -142,6 +143,7 @@ class VideoRecorderSubscriber(_subscriber.Subscriber):
 class Args:
     host: str = "0.0.0.0"
     port: int = 8000
+    single_arm: bool = False
 
     action_horizon: int = 25
 
@@ -165,6 +167,7 @@ def main(args: Args) -> None:
     environment = AlohaRealEnvironment(
         reset_position=metadata.get("reset_pose"),
         prompt=args.prompt,
+        single_arm=args.single_arm,
     )
     subscribers: list[_subscriber.Subscriber] = [
         VideoRecorderSubscriber(

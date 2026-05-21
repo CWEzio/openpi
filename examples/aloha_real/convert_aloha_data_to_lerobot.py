@@ -59,9 +59,9 @@ def create_empty_dataset(
     ]
     cameras = [
         "cam_high",
-        "cam_low",
+        # "cam_low",
         "cam_left_wrist",
-        "cam_right_wrist",
+        # "cam_right_wrist",
     ]
 
     features = {
@@ -182,9 +182,9 @@ def load_raw_episode_data(
             ep,
             [
                 "cam_high",
-                "cam_low",
+                # "cam_low",
                 "cam_left_wrist",
-                "cam_right_wrist",
+                # "cam_right_wrist",
             ],
         )
 

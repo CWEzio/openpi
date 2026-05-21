@@ -126,6 +126,20 @@ This task involves opening a tupperware filled with food and pouring the content
 IMPORTANT: Our base checkpoint includes normalization stats from various common robot configurations. When fine-tuning a base checkpoint with a custom dataset from one of these configurations, we recommend using the corresponding normalization stats provided in the base checkpoint. In the example, this is done by specifying the trossen asset_id and a path to the pretrained checkpoint’s asset directory within the AssetsConfig.
 
 
+## CW dev
+- Converted `LeROBOT` data are stored in `~/.cache/huggingface`
+- Training script: `cw_train.sh`
+- Launch the openpi server
+  ```
+  CUDA_VISIBLE_DEVICES=1 uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_aloha_single_arm_push_cloth --policy.dir=checkpoints/pi05_aloha_single_arm_push_cloth/single_arm_aloha_push_sock/19999
+  ```
+- Launch the client on the aloha workstation (listen from H20):
+  ```
+  source examples/aloha_real/.venv/bin/activate
+  cd ~/interbotix_ws/src/ACT/aloha/aloha_scripts
+  python openpi_client_wrapper.py --args.host=172.16.120.9 --single-arm
+  ```
+
 ## CYZ dev
 ### add config
 in  /media/data5/yzchen/imitation_learning/openpi/src/openpi/training/config.py, add the task-specific config. You can refer to pi05_aloha_starbucks. 

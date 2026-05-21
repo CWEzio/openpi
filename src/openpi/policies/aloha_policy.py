@@ -101,6 +101,85 @@ class AlohaOutputs(transforms.DataTransformFn):
         return {"actions": _encode_actions(actions, adapt_to_pi=self.adapt_to_pi)}
 
 
+@dataclasses.dataclass(frozen=True)
+class SingleArmAlohaInputs(transforms.DataTransformFn):
+    """Inputs for a single-arm Aloha policy (7-dim state/actions).
+
+    Expected inputs:
+    - images: dict[name, img] where img is [channel, height, width]. name must be in EXPECTED_CAMERAS.
+    - state: [14] (full two-arm state; only the first arm is used)
+    - actions: [action_horizon, 14] (full two-arm actions; only the first arm is used)
+    """
+
+    adapt_to_pi: bool = True
+    EXPECTED_CAMERAS: ClassVar[tuple[str, ...]] = ("cam_high", "cam_low", "cam_left_wrist", "cam_right_wrist")
+
+    def __call__(self, data: dict) -> dict:
+        data = _decode_aloha(data, adapt_to_pi=self.adapt_to_pi)
+
+        in_images = data["images"]
+        if set(in_images) - set(self.EXPECTED_CAMERAS):
+            raise ValueError(f"Expected images to contain {self.EXPECTED_CAMERAS}, got {tuple(in_images)}")
+
+        # Assume that base image always exists.
+        base_image = in_images["cam_high"]
+
+        images = {
+            "base_0_rgb": base_image,
+        }
+        image_masks = {
+            "base_0_rgb": np.True_,
+        }
+
+        # Left wrist camera (single arm uses left arm only).
+        if "cam_left_wrist" in in_images:
+            images["left_wrist_0_rgb"] = in_images["cam_left_wrist"]
+            image_masks["left_wrist_0_rgb"] = np.True_
+        else:
+            images["left_wrist_0_rgb"] = np.zeros_like(base_image)
+            image_masks["left_wrist_0_rgb"] = np.False_
+
+        # Right wrist is always masked out for single left-arm setup.
+        images["right_wrist_0_rgb"] = np.zeros_like(base_image)
+        image_masks["right_wrist_0_rgb"] = np.False_
+
+        inputs = {
+            "image": images,
+            "image_mask": image_masks,
+            "state": data["state"][..., :7],
+        }
+
+        # Actions are only available during training.
+        if "actions" in data:
+            actions = np.asarray(data["actions"])
+            actions = _encode_actions_inv(actions, adapt_to_pi=self.adapt_to_pi)
+            inputs["actions"] = actions[..., :7]
+
+        if "prompt" in data:
+            inputs["prompt"] = data["prompt"]
+
+        return inputs
+
+
+@dataclasses.dataclass(frozen=True)
+class SingleArmAlohaOutputs(transforms.DataTransformFn):
+    """Outputs for a single-arm Aloha policy."""
+
+    adapt_to_pi: bool = True
+
+    def __call__(self, data: dict) -> dict:
+        actions = np.asarray(data["actions"][:, :7])
+        if self.adapt_to_pi:
+            actions = _joint_flip_mask_single() * actions
+            actions[:, 6] = _gripper_from_angular(actions[:, 6])
+        return {"actions": actions}
+
+
+def _joint_flip_mask_single() -> np.ndarray:
+    """Used to convert between aloha and pi joint angles for a single arm."""
+    return np.array([1, -1, -1, 1, 1, 1, 1])
+
+
 def _joint_flip_mask() -> np.ndarray:
     """Used to convert between aloha and pi joint angles."""
     return np.array([1, -1, -1, 1, 1, 1, 1, 1, -1, -1, 1, 1, 1, 1])
