@@ -1135,6 +1135,71 @@ _CONFIGS = [
         batch_size=64,
     ),
 
+    ## aloha push socks
+    TrainConfig(
+        name="pi05_aloha_push_sock_moving_goal",
+        model=pi0_config.Pi0Config(pi05=True),
+        data=LeRobotAlohaDataConfig(
+            repo_id="my_pi/push-sock-moving-goal",
+            assets=AssetsConfig(
+                assets_dir=None,
+                asset_id=None,
+            ),
+            default_prompt="push the sock into the target location",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform(
+                        {
+                            "images": {
+                                "cam_high": "observation.images.cam_high",
+                                "cam_left_wrist": "observation.images.cam_left_wrist",
+                            },
+                            "state": "observation.state",
+                            "actions": "action",
+                        }
+                    )
+                ]
+            ),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=20_000,
+        batch_size=64,
+    ),
+
+
+
+    ## aloha push socks
+    TrainConfig(
+        name="pi05_aloha_push_sock_merged",
+        model=pi0_config.Pi0Config(pi05=True),
+        data=LeRobotAlohaDataConfig(
+            repo_id="my_pi/merge-push-sock",
+            assets=AssetsConfig(
+                assets_dir=None,
+                asset_id=None,
+            ),
+            default_prompt="push the sock into the target location",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform(
+                        {
+                            "images": {
+                                "cam_high": "observation.images.cam_high",
+                                "cam_left_wrist": "observation.images.cam_left_wrist",
+                            },
+                            "state": "observation.state",
+                            "actions": "action",
+                        }
+                    )
+                ]
+            ),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=20_000,
+        batch_size=64,
+    ),
+
+
     # Single-arm Aloha fine-tuning config for the cloth pushing task.
     # Replace repo_id and default_prompt with your own dataset and task description.
     #

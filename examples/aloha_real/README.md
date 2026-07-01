@@ -129,9 +129,27 @@ IMPORTANT: Our base checkpoint includes normalization stats from various common 
 ## CW dev
 - Converted `LeROBOT` data are stored in `~/.cache/huggingface`
 - Training script: `cw_train.sh`
+### Training 
+- Convert aloha data format to LEROBOT
+  - ```zsh
+    uv run examples/aloha_real/convert_aloha_data_to_lerobot.py --raw_dir /media/data2/chenwang/aloha_data/push_sock_moving_goal --repo_id my_pi/push-sock-moving-goal --no-push-to-hub --shrink_factor 1
+    ```
+- Add config
+- Compute the norm
+  - ```zsh
+    uv run scripts/compute_norm_stats.py --config-name=pi05_aloha_single_arm_push_cloth
+    ```
+- Train
+  - ```
+    CUDA_VISIBLE_DEVICES=0,1,3,4  XLA_PYTHON_CLIENT_MEM_FRACTION=0.9 uv run scripts/train.py pi05_aloha_push_sock_moving_goal --exp-name=pi05_aloha_push_sock_moving_goal --overwrite
+    ```
+### Run the trained policy
 - Launch the openpi server
   ```
+  # single arm
   CUDA_VISIBLE_DEVICES=1 uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_aloha_single_arm_push_cloth --policy.dir=checkpoints/pi05_aloha_single_arm_push_cloth/single_arm_aloha_push_sock/19999
+  # double arm
+  CUDA_VISIBLE_DEVICES=1 uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_aloha_push_socks --policy.dir=checkpoints/pi05_aloha_push_socks/aloha_push_sock/19999
   ```
 - Launch the client on the aloha workstation (listen from H20):
   ```
@@ -170,6 +188,7 @@ CUDA_VISIBLE_DEVICES=6 uv run scripts/serve_policy.py policy:checkpoint --policy
 
 Launch the client on the aloha workstation (listen from H20):
 ```
+cd ~/Desktop/yzchen_ws/openpi/
 source examples/aloha_real/.venv/bin/activate
 cd ~/interbotix_ws/src/ACT/aloha/aloha_scripts
 python openpi_client_wrapper.py --args.host=172.16.120.9
